@@ -53,7 +53,7 @@ describe("PostPresenter", () => {
         when(mockService.postStatus(anything(), anything())).thenThrow(error);
 
         await postPresenter.submitPost("post", user, authToken);
-        verify(mockPostPresenterView.displayErrorMessage("Failed to post the status because of exception: Error: Error occurred.")).once();
+        verify(mockPostPresenterView.displayErrorMessage("Error occurred.")).once();
         verify(mockPostPresenterView.setPost(anything())).never();
         verify(mockPostPresenterView.displayInfoMessage(anything(), anything())).once();
 

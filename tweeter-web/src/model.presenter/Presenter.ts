@@ -1,5 +1,5 @@
-
-
+// AI-assisted: see AI-ATTRIBUTION.md
+import { errorMessage } from "../utils/errorMessage";
 export interface View {
     displayErrorMessage: (message: string) => void;
 }
@@ -18,7 +18,7 @@ export abstract class Presenter<V extends View> {
             await operation();
         } catch (error) {
             this._view.displayErrorMessage(
-                `Failed to ${operationDescription} because of exception: ${error}`,
+                errorMessage(error, `Unable to ${operationDescription}.`),
             );
         }
     };

@@ -1,3 +1,5 @@
+// AI-assisted: see AI-ATTRIBUTION.md
+import { errorMessage } from "../utils/errorMessage";
 import {AuthToken, Status, User} from "tweeter-shared";
 import {StatusService} from "../model.service/StatusService";
 import {PLParent, PLPView} from "./PLParent";
@@ -36,7 +38,7 @@ export class PostPresenter extends PLParent<PostView, StatusService>{
             this._view.displayInfoMessage( "Status posted!", 2000);
         } catch (error) {
             this._view.displayErrorMessage(
-                `Failed to post the status because of exception: ${error}`,
+                errorMessage(error),
             );
         } finally {
             this._view.deleteMessage(postingStatusToastId);

@@ -1,3 +1,5 @@
+// AI-assisted: see AI-ATTRIBUTION.md
+import { errorMessage } from "../utils/errorMessage";
 import {AuthToken} from "tweeter-shared";
 import {UserService} from "../model.service/UserService";
 import {PLParent, PLPView} from "./PLParent";
@@ -28,7 +30,7 @@ export class LogoutPresenter extends PLParent<LogoutView, UserService>{
             this._view.navigate("/login");
         } catch (error) {
             this._view.displayErrorMessage(
-                `Failed to log user out because of exception: ${error}`,
+                errorMessage(error),
             );
         }
     }

@@ -48,7 +48,7 @@ describe("LogoutPresenter", () => {
         when(mockService.logout(anything())).thenThrow(error);
 
         await logoutPresenter.logOut(authToken);
-        verify(mockLogoutPresenterView.displayErrorMessage(`Failed to log user out because of exception: Error: Error occurred.`)).once();
+        verify(mockLogoutPresenterView.displayErrorMessage(`Error occurred.`)).once();
         verify(mockLogoutPresenterView.deleteMessage(anything())).never();
         verify(mockLogoutPresenterView.clearUserInfo()).never();
         verify(mockLogoutPresenterView.navigate("/login")).never();

@@ -1,3 +1,5 @@
+// AI-assisted: see AI-ATTRIBUTION.md
+import { errorMessage } from "../../utils/errorMessage";
 import "./UserInfoComponent.css";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -53,7 +55,7 @@ const UserInfo = () => {
       }
     } catch (error) {
       displayErrorMessage(
-        `Failed to determine follower status because of exception: ${error}`,
+        errorMessage(error),
       );
     }
     // return presenter.setIsFollowerStatus(authToken, currentUser, displayedUser);
@@ -130,7 +132,7 @@ const UserInfo = () => {
       setFolloweeCount(followeeCount);
     } catch (error) {
       displayErrorMessage(
-        `Failed to follow user because of exception: ${error}`,
+        errorMessage(error),
       );
     } finally {
       deleteMessage(followingUserToast);
@@ -171,7 +173,7 @@ const UserInfo = () => {
       setFolloweeCount(followeeCount);
     } catch (error) {
       displayErrorMessage(
-        `Failed to unfollow user because of exception: ${error}`,
+        errorMessage(error),
       );
     } finally {
       deleteMessage(unfollowingUserToast);
