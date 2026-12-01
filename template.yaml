@@ -629,7 +629,6 @@ Resources:
       Architectures: [arm64]
       MemorySize: 512
       Timeout: 120
-      ReservedConcurrentExecutions: 2
       Policies:
         - SQSPollerPolicy:
             QueueName: !GetAtt FeedDeliveryQueue.QueueName

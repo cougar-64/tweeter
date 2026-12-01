@@ -1,9 +1,27 @@
 # Milestone 4B
 
-The local implementation adds asynchronous delivery, a presenter integration test,
-and load-data/performance tools. Deployment and live performance results must be
-recorded after running the steps below; passing offline tests does not establish
-the three latency requirements.
+Milestone 4B is deployed to `tweeter-m3` in `us-east-1` as of 2026-12-01.
+The stack is UPDATE_COMPLETE and its three event mappings are enabled. All eight
+presenter/posting live integration tests passed. Actual 10K seeding and performance
+measurements remain pending; these functional checks do not establish the three
+latency requirements.
+
+The first deployment rolled back because reserving two Lambda executions violated
+this account's minimum unreserved concurrency. The successful retry removes that
+reservation and retains the delivery event source's maximum concurrency of two
+and the publisher's two FIFO message groups. No table was replaced or cleared,
+and the API URL is unchanged. Current testing capacity is feeds 100 WCU and
+FollowersIndex 10 RCU; lower those settings after performance testing.
+
+The older passoff suite currently passes 74 of 77 checks. Three exact-snapshot
+assertions expect the original pristine fixture data, but two manual posts from
+2026-11-25 remain in @user1's story and its followers' feeds. A separate read-only
+audit checked all fourteen fixture users: all 39 seeded story rows and 182 seeded
+feed rows are intact. Actual totals are 41 story rows and 206 feed rows, explained
+exactly by those two posts and their copies to twelve followers. The new milestone
+tests use isolated accounts and did not alter those fixture snapshots. Preserve
+these manual posts; refresh old snapshot expectations before requiring the older
+suite to pass in this changed dataset.
 
 ## Delivery architecture
 
