@@ -3,7 +3,6 @@ import { errorMessage } from "../utils/errorMessage";
 import {AuthToken, Status, User} from "tweeter-shared";
 import {StatusService} from "../model.service/StatusService";
 import {PLParent, PLPView} from "./PLParent";
-import postStatus from "../components/postStatus/PostStatus";
 
 export interface PostView extends PLPView {
     setIsLoading: (val: boolean) => void;
@@ -35,7 +34,7 @@ export class PostPresenter extends PLParent<PostView, StatusService>{
             await this.post(authToken!, status);
 
             this._view.setPost("");
-            this._view.displayInfoMessage( "Status posted!", 2000);
+            this._view.displayInfoMessage( "Successfully Posted!", 2000);
         } catch (error) {
             this._view.displayErrorMessage(
                 errorMessage(error),

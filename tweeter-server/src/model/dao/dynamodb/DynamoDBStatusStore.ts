@@ -12,7 +12,7 @@ function isCursor(value: unknown): value is StatusCursor {
     && isStatusId(cursor.statusId);
 }
 
-function isStoredStatus(value: unknown): value is StoredStatus {
+export function isStoredStatus(value: unknown): value is StoredStatus {
   if (!isCursor(value)) return false;
   const status = (value as Partial<StoredStatus>).status;
   return isStatusDto(status) && status.timestamp === value.timestamp && status.post.trim().length > 0
@@ -46,18 +46,7 @@ export class DynamoDBStatusStore {
   }
 
   public toItem(record: StoredStatus, ownerAlias?: string) {
-    if (!isStoredStatus(record)) throw new Error("[Bad Request] Invalid status record.");
-    const owner = ownerAlias ?? record.status.user.alias;
-    if (owner.trim().length === 0 || (this.ownerKey === "authorAlias" && owner !== record.status.user.alias)) {
-      throw new Error("[Bad Request] Invalid status owner.");
-    }
-    return {
-      [this.ownerKey]: owner,
-      postKey: statusPostKey(record),
-      statusId: record.statusId,
-      timestamp: record.timestamp,
-      status: publicStatus(record.status, record.statusId),
-    };
+    return statusItem(record, this.ownerKey, ownerAlias);
   }
 
   public async getPage(ownerAlias: string, pageSize: number, cursor: StatusCursor | null): Promise<Page<StoredStatus, StatusCursor>> {
@@ -82,4 +71,20 @@ export class DynamoDBStatusStore {
       return { statusId: item.statusId, timestamp: item.timestamp, status: publicStatus(item.status, item.statusId) };
     }, ({ timestamp, statusId }) => ({ timestamp, statusId }));
   }
+}
+
+/** Pure row encoder shared by writes and capacity accounting. */
+export function statusItem(record: StoredStatus, ownerKey: "authorAlias" | "ownerAlias", ownerAlias?: string) {
+  if (!isStoredStatus(record)) throw new Error("[Bad Request] Invalid status record.");
+  const owner = ownerAlias ?? record.status.user.alias;
+  if (owner.trim().length === 0 || (ownerKey === "authorAlias" && owner !== record.status.user.alias)) {
+    throw new Error("[Bad Request] Invalid status owner.");
+  }
+  return {
+    [ownerKey]: owner,
+    postKey: statusPostKey(record),
+    statusId: record.statusId,
+    timestamp: record.timestamp,
+    status: publicStatus(record.status, record.statusId),
+  };
 }

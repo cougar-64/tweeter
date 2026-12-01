@@ -2,12 +2,10 @@
 import { Status, User, isStatusId } from "tweeter-shared";
 import { randomUUID } from "node:crypto";
 import type { DAOFactory } from "../dao/DAOFactory";
-import type { Page, StoredStatus } from "../dao/DAOModels";
+import type { StoredStatus } from "../dao/DAOModels";
 import type { AuthorizationService } from "./AuthorizationService";
 
 export class StatusService {
-  private static readonly followerPageSize = 100;
-
   public constructor(
     private readonly factory?: Pick<DAOFactory, "createUserDAO" | "createStoryDAO" | "createFeedDAO" | "createFollowDAO">,
     private readonly authorization?: Pick<AuthorizationService, "authorize">
@@ -30,17 +28,8 @@ export class StatusService {
     };
     await this.factory.createStoryDAO().putStatus(record);
 
-    const follows = this.factory.createFollowDAO();
-    const feed = this.factory.createFeedDAO();
-    let cursor: string | null = null;
-    do {
-      const page: Page<string, string> = await follows.getFollowers(actorAlias, StatusService.followerPageSize, cursor);
-      if (page.nextCursor !== null && page.nextCursor === cursor) throw new Error("Follower pagination did not advance.");
-      if (page.items.length > 0) await feed.putEntries(page.items, record);
-      cursor = page.nextCursor;
-    } while (cursor !== null);
-    // Success means every requested feed write completed. Failures propagate;
-    // an already-saved story or partially delivered feed is not rolled back.
+    // The story's INSERT stream is the durable delivery handoff. Returning does
+    // not depend on follower count; a queue outage cannot lose the saved event.
   }
 
   public loadMoreFeedItems(

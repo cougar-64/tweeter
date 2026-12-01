@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Tweeter API and Milestone 4A persistence resources.
+Description: Tweeter API with durable asynchronous SQS feed delivery.
 
 Parameters:
   StageName:
@@ -14,6 +14,19 @@ Parameters:
     MinValue: 1
     Description: Sliding session inactivity timeout, enforced by the server.
 
+  FeedWriteCapacity:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    MaxValue: 100
+    Description: Feed WCU and delivery pacing budget. Use 100 for the 10K passoff.
+
+  FollowerIndexReadCapacity:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    Description: Use 10 during the 10K passoff to enumerate followers promptly.
+
 Globals:
   Function:
     Environment:
@@ -25,6 +38,7 @@ Globals:
         FEEDS_TABLE_NAME: !Ref FeedsTable
         PROFILE_IMAGES_BUCKET: !Ref ProfileImagesBucket
         SESSION_INACTIVITY_MINUTES: !Ref SessionInactivityMinutes
+        FEED_WRITE_CAPACITY: !Ref FeedWriteCapacity
 
 Resources:
   UsersTable:
@@ -91,7 +105,7 @@ Resources:
           Projection:
             ProjectionType: KEYS_ONLY
           ProvisionedThroughput:
-            ReadCapacityUnits: 1
+            ReadCapacityUnits: !Ref FollowerIndexReadCapacity
             WriteCapacityUnits: 2
 
   StoriesTable:
@@ -99,6 +113,8 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
       BillingMode: PROVISIONED
       ProvisionedThroughput:
         ReadCapacityUnits: 2
@@ -122,7 +138,7 @@ Resources:
       BillingMode: PROVISIONED
       ProvisionedThroughput:
         ReadCapacityUnits: 2
-        WriteCapacityUnits: 5
+        WriteCapacityUnits: !Ref FeedWriteCapacity
       AttributeDefinitions:
         - AttributeName: ownerAlias
           AttributeType: S
@@ -489,7 +505,7 @@ Resources:
       Runtime: nodejs24.x
       Architectures:
         - arm64
-      MemorySize: 128
+      MemorySize: 512
       Timeout: 30
       Policies:
         - Statement:
@@ -504,14 +520,132 @@ Resources:
             - Effect: Allow
               Action: dynamodb:PutItem
               Resource: !GetAtt StoriesTable.Arn
+
+  PostStatusDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+
+  PostStatusQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 360
+      MessageRetentionPeriod: 1209600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt PostStatusDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  FeedDeliveryDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      FifoQueue: true
+      MessageRetentionPeriod: 1209600
+
+  FeedDeliveryQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      FifoQueue: true
+      ContentBasedDeduplication: true
+      VisibilityTimeout: 720
+      MessageRetentionPeriod: 1209600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt FeedDeliveryDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  StoryDispatchFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: .
+      Handler: StoryDispatchLambda.handler
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 30
+      Environment:
+        Variables:
+          POST_STATUS_QUEUE_URL: !Ref PostStatusQueue
+      Policies:
+        - DynamoDBStreamReadPolicy:
+            TableName: !Ref StoriesTable
+            StreamName: !Select [3, !Split ['/', !GetAtt StoriesTable.StreamArn]]
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt PostStatusQueue.QueueName
+      Events:
+        NewStory:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt StoriesTable.StreamArn
+            StartingPosition: TRIM_HORIZON
+            BatchSize: 10
+            MaximumBatchingWindowInSeconds: 0
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName":["INSERT"]}'
+
+  FanOutFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: .
+      Handler: FanOutLambda.handler
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 60
+      Environment:
+        Variables:
+          FEED_DELIVERY_QUEUE_URL: !Ref FeedDeliveryQueue
+      Policies:
+        - SQSPollerPolicy:
+            QueueName: !GetAtt PostStatusQueue.QueueName
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt FeedDeliveryQueue.QueueName
+        - Statement:
             - Effect: Allow
               Action: dynamodb:Query
-              Resource:
-                - !GetAtt FollowsTable.Arn
-                - !Sub '${FollowsTable.Arn}/index/FollowersIndex'
+              Resource: !Sub '${FollowsTable.Arn}/index/FollowersIndex'
+      Events:
+        PostedStatus:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt PostStatusQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig:
+              MaximumConcurrency: 2
+
+  FeedDeliveryFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: .
+      Handler: FeedDeliveryLambda.handler
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 120
+      ReservedConcurrentExecutions: 2
+      Policies:
+        - SQSPollerPolicy:
+            QueueName: !GetAtt FeedDeliveryQueue.QueueName
+        - Statement:
             - Effect: Allow
               Action: dynamodb:BatchWriteItem
               Resource: !GetAtt FeedsTable.Arn
+      Events:
+        FeedBatch:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt FeedDeliveryQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig:
+              MaximumConcurrency: 2
 
   TweeterApi:
     Type: AWS::Serverless::Api
@@ -1624,6 +1758,16 @@ Resources:
       SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${TweeterApi}/*/POST/follow/status
 
 Outputs:
+  FeedDeliveryLogGroupName:
+    Value: !Sub /aws/lambda/${FeedDeliveryFunction}
+  PostStatusQueueUrl:
+    Value: !Ref PostStatusQueue
+  FeedDeliveryQueueUrl:
+    Value: !Ref FeedDeliveryQueue
+  PostStatusDeadLetterQueueUrl:
+    Value: !Ref PostStatusDeadLetterQueue
+  FeedDeliveryDeadLetterQueueUrl:
+    Value: !Ref FeedDeliveryDeadLetterQueue
   PostStatusFunctionName:
     Description: Post Status Lambda function name for direct invocation and debugging.
     Value: !Ref PostStatusFunction

@@ -44,7 +44,7 @@ describe("PostPresenter", () => {
 
         verify(mockPostPresenterView.deleteMessage("messageId123")).once();
         verify(mockPostPresenterView.setPost("")).once()
-        verify(mockPostPresenterView.displayInfoMessage("Status posted!", 2000)).once()
+        verify(mockPostPresenterView.displayInfoMessage("Successfully Posted!", 2000)).once()
         verify(mockPostPresenterView.displayErrorMessage(anything())).never();
     })
 

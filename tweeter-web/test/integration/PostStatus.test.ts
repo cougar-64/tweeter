@@ -23,6 +23,8 @@ describe("Persisted posting and feed delivery integration", () => {
     finally { await context?.cleanup(); }
   });
 
+  jest.setTimeout(150_000);
+
   it.each(["facade", "service"] as const)("persists authoritative posts through the %s, delivers while following, and stops future delivery after unfollow", async (client) => {
     await context.facade.follow(new UserAliasRequest(readerToken.token, author.alias));
     await waitForLive(() => context.facade.getMoreFollowers(followerRequest()), ([users]) => users.length === 1 && users[0].alias === reader.alias);
@@ -38,8 +40,13 @@ describe("Persisted posting and feed delivery integration", () => {
     expect(posted[0].timestamp).toBeGreaterThan(0);
     expect(posted[0].statusId).toMatch(/^[a-f0-9-]{36}$/);
     expect(posted[0].statusId).not.toBe(submitted.statusId);
-    // Success promises synchronous feed delivery; do not poll away a missing copy.
-    const [delivered] = await context.facade.getMoreFeed(feedRequest());
+    // Feed copies arrive asynchronously; enforce the milestone delivery deadline.
+    const deadline = Date.now() + 120_000;
+    let [delivered] = await context.facade.getMoreFeed(feedRequest());
+    while (!delivered.some((item) => item.statusId === posted[0].statusId) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      [delivered] = await context.facade.getMoreFeed(feedRequest());
+    }
     expect(delivered.filter((item) => item.statusId === posted[0].statusId).map((item) => item.dto)).toEqual([posted[0].dto]);
     await expect(context.facade.getMoreStory(new PagedStatusItemRequest(readerToken.token, reader.alias, 10, null))).resolves.toEqual([[], false]);
 

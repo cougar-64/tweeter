@@ -70,3 +70,21 @@ build-PostStatusFunction:
 	npm run compile --workspace tweeter-shared
 	npm run build --workspace tweeter-server
 	./node_modules/.bin/esbuild tweeter-server/dist/lambda/status/PostStatusLambda.js --bundle --platform=node --target=node24 --format=cjs --outfile="$(ARTIFACTS_DIR)/PostStatusLambda.js"
+
+.PHONY: build-StoryDispatchFunction
+build-StoryDispatchFunction:
+	npm run compile --workspace tweeter-shared
+	npm run build --workspace tweeter-server
+	./node_modules/.bin/esbuild tweeter-server/dist/lambda/queue/StoryDispatchLambda.js --bundle --platform=node --target=node24 --format=cjs --outfile="$(ARTIFACTS_DIR)/StoryDispatchLambda.js"
+
+.PHONY: build-FanOutFunction
+build-FanOutFunction:
+	npm run compile --workspace tweeter-shared
+	npm run build --workspace tweeter-server
+	./node_modules/.bin/esbuild tweeter-server/dist/lambda/queue/FanOutLambda.js --bundle --platform=node --target=node24 --format=cjs --outfile="$(ARTIFACTS_DIR)/FanOutLambda.js"
+
+.PHONY: build-FeedDeliveryFunction
+build-FeedDeliveryFunction:
+	npm run compile --workspace tweeter-shared
+	npm run build --workspace tweeter-server
+	./node_modules/.bin/esbuild tweeter-server/dist/lambda/queue/FeedDeliveryLambda.js --bundle --platform=node --target=node24 --format=cjs --outfile="$(ARTIFACTS_DIR)/FeedDeliveryLambda.js"

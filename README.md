@@ -2,6 +2,14 @@
 
 A starter project for the Tweeter Web application.
 
+## Milestone 4B implementation
+
+See [the Milestone 4B runbook](docs/milestone-4b/README.md) for asynchronous SQS
+delivery, the presenter integration test, isolated 10K-follower test data, and
+deployment/performance verification. This implementation is locally verified;
+live deployment and latency results remain to be recorded. Older milestone
+results below describe the earlier deployed backend.
+
 Milestone 4A is deployed. The original full suite passed 106 live tests; the clean
 passoff reload now passes 77 non-mutating live checks.
 See [the persistence section](#milestone-4a-persistence-foundation) for current

@@ -4,11 +4,14 @@
   "private": true,
   "scripts": {
     "build": "tsc",
-    "seed:milestone4": "node dist/tools/seedMilestone4CLI.js"
+    "seed:milestone4": "node dist/tools/seedMilestone4CLI.js",
+    "seed:load": "node dist/tools/loadTestData.js",
+    "test:performance": "node dist/tools/checkStatusPerformance.js"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1172.0",
     "@aws-sdk/client-s3": "^3.1173.0",
+    "@aws-sdk/client-sqs": "^3.1183.0",
     "@aws-sdk/lib-dynamodb": "^3.1172.0",
     "@aws-sdk/util-dynamodb": "^3.996.9",
     "bcryptjs": "^3.0.3",

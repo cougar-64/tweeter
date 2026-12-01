@@ -12,7 +12,7 @@ const profile = { alias: "@amy", firstName: "Amy", lastName: "Ames", imageUrl: "
 const timestamp = 1700000000123;
 const submitted = new Status("Hello @bob https://example.com\n", new User("Forged", "Name", "@victim", "fake.png"), 9999999999999, "client-claimed-id");
 
-describe("StatusService posting and precomputed delivery", () => {
+describe("StatusService posting and durable asynchronous handoff", () => {
   let users: jest.Mocked<UserDAO>;
   let stories: jest.Mocked<StoryDAO>;
   let feeds: jest.Mocked<FeedDAO>;
@@ -37,7 +37,7 @@ describe("StatusService posting and precomputed delivery", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it("uses the authenticated profile and server metadata, saves the story, and copies the same post to followers", async () => {
+  it("uses authenticated identity and server metadata and returns after saving the story", async () => {
     await service.postStatus("token", submitted);
     const record = stories.putStatus.mock.calls[0][0];
     expect(authorization.authorize).toHaveBeenCalledWith("token");
@@ -49,10 +49,8 @@ describe("StatusService posting and precomputed delivery", () => {
       status: { post: submitted.post, user: profile, timestamp, statusId: record.statusId },
     });
     expect(record.status).not.toHaveProperty("passwordHash");
-    expect(follows.getFollowers).toHaveBeenCalledWith("@amy", 100, null);
-    expect(feeds.putEntries).toHaveBeenCalledWith(["@bob", "@carol"], record);
-    expect(feeds.putEntries.mock.calls[0][1]).toBe(record);
-    expect(stories.putStatus.mock.invocationCallOrder[0]).toBeLessThan(follows.getFollowers.mock.invocationCallOrder[0]);
+    expect(follows.getFollowers).not.toHaveBeenCalled();
+    expect(feeds.putEntries).not.toHaveBeenCalled();
     expect(authorization.authorize.mock.invocationCallOrder[0]).toBeLessThan(users.getUser.mock.invocationCallOrder[0]);
     expect(feeds.getFeed).not.toHaveBeenCalled();
     expect(stories.getStory).not.toHaveBeenCalled();
@@ -66,38 +64,13 @@ describe("StatusService posting and precomputed delivery", () => {
     expect(first.statusId).not.toBe(second.statusId);
   });
 
-  it("visits every follower page and awaits delivery before requesting the next", async () => {
-    const first = Array.from({ length: 100 }, (_, i) => `@follower${String(i).padStart(3, "0")}`);
-    const second = Array.from({ length: 13 }, (_, i) => `@remaining${i}`);
-    follows.getFollowers.mockResolvedValueOnce({ items: first, nextCursor: first[99] })
-      .mockResolvedValueOnce({ items: second, nextCursor: null });
-    await service.postStatus("token", submitted);
-    expect(follows.getFollowers.mock.calls).toEqual([["@amy", 100, null], ["@amy", 100, first[99]]]);
-    expect(feeds.putEntries.mock.calls.map(([aliases]) => aliases)).toEqual([first, second]);
-    expect(feeds.putEntries.mock.calls.every(([, record]) => record === stories.putStatus.mock.calls[0][0])).toBe(true);
-    expect(feeds.putEntries.mock.invocationCallOrder[0]).toBeLessThan(follows.getFollowers.mock.invocationCallOrder[1]);
-  });
-
-  it("persists a story with no feed writes when the author has no followers", async () => {
-    follows.getFollowers.mockResolvedValue({ items: [], nextCursor: null });
+  it("succeeds even while the feed subsystem is unavailable", async () => {
+    follows.getFollowers.mockRejectedValue(new Error("Followers unavailable"));
+    feeds.putEntries.mockRejectedValue(new Error("Feed unavailable"));
     await service.postStatus("token", submitted);
     expect(stories.putStatus).toHaveBeenCalledTimes(1);
+    expect(follows.getFollowers).not.toHaveBeenCalled();
     expect(feeds.putEntries).not.toHaveBeenCalled();
-  });
-
-  it("does not report success while feed delivery is pending", async () => {
-    let complete!: () => void;
-    let started!: () => void;
-    const pending = new Promise<void>((resolve) => { complete = resolve; });
-    const delivering = new Promise<void>((resolve) => { started = resolve; });
-    feeds.putEntries.mockImplementation(async () => { started(); await pending; });
-    let settled = false;
-    const operation = service.postStatus("token", submitted).then(() => { settled = true; });
-    await delivering;
-    expect(settled).toBe(false);
-    complete();
-    await operation;
-    expect(settled).toBe(true);
   });
 
   it.each(["[Unauthorized] Invalid or expired authentication token.", "Session store unavailable"])("propagates authorization failure %s without storage access", async (message) => {
@@ -124,7 +97,7 @@ describe("StatusService posting and precomputed delivery", () => {
     expect(feeds.putEntries).not.toHaveBeenCalled();
   });
 
-  it.each(["profile", "story", "followers", "feed"])("propagates %s storage failure", async (operation) => {
+  it.each(["profile", "story"])("propagates %s storage failure", async (operation) => {
     const error = new Error(`${operation} unavailable`);
     if (operation === "profile") users.getUser.mockRejectedValue(error);
     if (operation === "story") stories.putStatus.mockRejectedValue(error);
@@ -134,25 +107,6 @@ describe("StatusService posting and precomputed delivery", () => {
     if (operation === "profile" || operation === "story") expect(follows.getFollowers).not.toHaveBeenCalled();
     if (operation !== "feed") expect(feeds.putEntries).not.toHaveBeenCalled();
     if (operation === "followers" || operation === "feed") expect(stories.putStatus).toHaveBeenCalledTimes(1);
-  });
-
-  it("stops at a later feed failure instead of advancing further or replacing the saved story", async () => {
-    const error = new Error("Feed delivery incomplete");
-    follows.getFollowers.mockResolvedValueOnce({ items: ["@bob"], nextCursor: "@bob" })
-      .mockResolvedValueOnce({ items: ["@carol"], nextCursor: "@carol" })
-      .mockResolvedValue({ items: ["@dan"], nextCursor: null });
-    feeds.putEntries.mockResolvedValueOnce(undefined).mockRejectedValueOnce(error);
-    await expect(service.postStatus("token", submitted)).rejects.toBe(error);
-    expect(follows.getFollowers).toHaveBeenCalledTimes(2);
-    expect(feeds.putEntries).toHaveBeenCalledTimes(2);
-    expect(stories.putStatus).toHaveBeenCalledTimes(1);
-  });
-
-  it("rejects a non-advancing follower cursor instead of looping forever", async () => {
-    follows.getFollowers.mockResolvedValue({ items: ["@bob"], nextCursor: "@bob" });
-    await expect(service.postStatus("token", submitted)).rejects.toThrow("Follower pagination did not advance.");
-    expect(follows.getFollowers).toHaveBeenCalledTimes(2);
-    expect(feeds.putEntries).toHaveBeenCalledTimes(1);
   });
 
   it("requires injected dependencies instead of simulating a post", async () => {
