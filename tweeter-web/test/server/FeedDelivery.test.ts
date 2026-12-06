@@ -3,9 +3,11 @@
 import { instance, mock, verify, when, anything, capture } from "@typestrong/ts-mockito";
 import { SQSClient, SendMessageBatchCommand, SendMessageCommand } from "@aws-sdk/client-sqs";
 import { marshall } from "@aws-sdk/util-dynamodb";
+const timers: typeof import("node:timers/promises") = require("node:timers/promises");
+import * as awsDependencies from "../../../tweeter-server/src/lambda/config/getAWSDependencies";
 import { fanOut, deliver, parseDelivery, processQueue, type DeliveryPublisher } from "../../../tweeter-server/src/model/queue/FeedDelivery";
 import { SQSDeliveryPublisher } from "../../../tweeter-server/src/model/queue/SQSDeliveryPublisher";
-import { deliveryDelay } from "../../../tweeter-server/src/lambda/queue/FeedDeliveryLambda";
+import { deliveryDelay, handler as deliverHandler } from "../../../tweeter-server/src/lambda/queue/FeedDeliveryLambda";
 import type { FollowDAO } from "../../../tweeter-server/src/model/dao/FollowDAO";
 import type { FeedDAO } from "../../../tweeter-server/src/model/dao/FeedDAO";
 import type { StoredStatus } from "../../../tweeter-server/src/model/dao/DAOModels";
@@ -18,7 +20,7 @@ const status: StoredStatus = {
 
 afterEach(() => jest.restoreAllMocks());
 
-it("fans out 10,000 followers across pages into exactly 400 immutable batches", async () => {
+it.each([25, 250, 5000])("fans out every one of 10,000 followers into immutable jobs of %i recipients", async (jobSize) => {
   const aliases = Array.from({ length: 10000 }, (_, i) => `@reader${String(i).padStart(5, "0")}`);
   const follows = mock<FollowDAO>();
   const publisher = mock<DeliveryPublisher>();
@@ -27,14 +29,14 @@ it("fans out 10,000 followers across pages into exactly 400 immutable batches", 
     const items = aliases.slice(start, start + size);
     return { items, nextCursor: start + size < aliases.length ? items[items.length - 1] : null };
   });
-  await fanOut(status, instance(follows), instance(publisher));
+  await fanOut(status, instance(follows), instance(publisher), jobSize);
   verify(publisher.publish(anything(), anything())).times(10);
   const calls = Array.from({ length: 10 }, (_, i) => capture(publisher.publish).byCallIndex(i));
   const jobs = calls.flatMap(([batch]) => batch);
-  expect(jobs).toHaveLength(400);
+  expect(jobs).toHaveLength(10000 / jobSize);
   expect(jobs.flatMap((job) => job.recipients)).toEqual(aliases);
-  expect(jobs.every((job) => job.status === status && job.recipients.length === 25)).toBe(true);
-  expect(calls.map(([, offset]) => offset)).toEqual(Array.from({ length: 10 }, (_, i) => i * 40));
+  expect(jobs.every((job) => job.status === status && job.recipients.length === jobSize)).toBe(true);
+  expect(calls.map(([, offset]) => offset)).toEqual(Array.from({ length: 10 }, (_, i) => Math.floor(i * 1000 / jobSize)));
 });
 
 it("propagates follower query and publishing failures and rejects stuck pagination", async () => {
@@ -68,6 +70,9 @@ it("validates queue bodies before accessing storage", () => {
   for (const recipients of [[], [""], ["@a", "@a"], Array(26).fill("@a")]) {
     expect(() => parseDelivery({ status, recipients })).toThrow();
   }
+  const large = Array.from({ length: 5000 }, (_, i) => `@${i}`);
+  expect(parseDelivery({ status, recipients: large }).recipients).toEqual(large);
+  expect(() => parseDelivery({ status, recipients: [...large, "@overflow"] })).toThrow();
   expect(() => parseDelivery({ status: {}, recipients: ["@a"] })).toThrow();
 });
 
@@ -113,4 +118,48 @@ it("dispatches only story INSERTs and returns stream sequence failures for repla
     if (previous === undefined) delete process.env.POST_STATUS_QUEUE_URL;
     else process.env.POST_STATUS_QUEUE_URL = previous;
   }
+});
+
+
+it.each([250, 5000])("paces a %i-recipient queue job as ordered writes and acknowledges only complete delivery", async (jobSize) => {
+  jest.spyOn(console, "log").mockImplementation(() => {});
+  const pause = jest.spyOn(timers, "setTimeout").mockResolvedValue(undefined);
+  const feeds = { putEntries: jest.fn().mockResolvedValue(undefined) };
+  jest.spyOn(awsDependencies, "getAWSDependencies").mockReturnValue({
+    factory: { createFeedDAO: () => feeds },
+  } as unknown as ReturnType<typeof awsDependencies.getAWSDependencies>);
+  const previous = process.env.FEED_WRITE_CAPACITY;
+  process.env.FEED_WRITE_CAPACITY = "100";
+  const recipients = Array.from({ length: jobSize }, (_, i) => `@reader${i}`);
+  const event = { Records: [{ messageId: "large-job", body: JSON.stringify({ status, recipients }) }] };
+  try {
+    expect(await deliverHandler(event)).toEqual({ batchItemFailures: [] });
+    expect(feeds.putEntries.mock.calls).toHaveLength(jobSize / 25);
+    expect(feeds.putEntries.mock.calls.flatMap(([aliases]) => aliases)).toEqual(recipients);
+    expect(feeds.putEntries.mock.calls.every(([aliases]) => aliases.length === 25)).toBe(true);
+    expect(pause.mock.calls).toHaveLength(jobSize / 25);
+    for (let index = 0; index < jobSize / 25 - 1; index++) {
+      expect(pause.mock.invocationCallOrder[index]).toBeLessThan(feeds.putEntries.mock.invocationCallOrder[index + 1]);
+    }
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    feeds.putEntries.mockClear().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("write failed"));
+    expect(await deliverHandler(event)).toEqual({ batchItemFailures: [{ itemIdentifier: "large-job" }] });
+    expect(feeds.putEntries).toHaveBeenCalledTimes(2);
+  } finally {
+    if (previous === undefined) delete process.env.FEED_WRITE_CAPACITY;
+    else process.env.FEED_WRITE_CAPACITY = previous;
+  }
+});
+
+
+it("shortens jobs for larger snapshots while preserving every follower across page boundaries", async () => {
+  const aliases = Array.from({ length: 30 }, (_, i) => `@${i}`);
+  const follows = { getFollowers: jest.fn()
+    .mockResolvedValueOnce({ items: aliases.slice(0, 10), nextCursor: aliases[9] })
+    .mockResolvedValueOnce({ items: aliases.slice(10), nextCursor: null }) };
+  const publisher = { publish: jest.fn().mockResolvedValue(undefined) };
+  await fanOut(status, follows, publisher, 25, () => 2);
+  const jobs = publisher.publish.mock.calls.flatMap(([batch]) => batch);
+  expect(jobs.map((job) => job.recipients.length)).toEqual([12, 12, 6]);
+  expect(jobs.flatMap((job) => job.recipients)).toEqual(aliases);
 });

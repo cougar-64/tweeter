@@ -1,17 +1,46 @@
 # Milestone 4B
 
-Milestone 4B is deployed to `tweeter-m3` in `us-east-1` as of 2026-12-01.
-The stack is UPDATE_COMPLETE and its three event mappings are enabled. All eight
-presenter/posting live integration tests passed. Actual 10K seeding and performance
-measurements remain pending; these functional checks do not establish the three
-latency requirements.
+Milestone 4B is deployed to `tweeter-m3` in `us-east-1`. The 2026-12-03 load test
+created 10,001 isolated users, including `@load-passoff20261203-author` with
+10,000 followers. Two runs on the final implementation met all three timing
+requirements with the feed table provisioned at **100 WCU**:
 
-The first deployment rolled back because reserving two Lambda executions violated
-this account's minimum unreserved concurrency. The successful retry removes that
-reservation and retains the delivery event source's maximum concurrency of two
-and the publisher's two FIFO message groups. No table was replaced or cleared,
-and the API URL is unchanged. Current testing capacity is feeds 100 WCU and
-FollowersIndex 10 RCU; lower those settings after performance testing.
+| Measurement | Fresh-deployment run | Confirmation run | Requirement |
+| --- | ---: | ---: | ---: |
+| Post request | 0.876 s | 0.938 s | < 1 s |
+| Delivery to all 10,000 followers | 107.224 s | 106.464 s | ≤ 120 s |
+| Slowest of three sampled feed pages | 0.957 s | 0.267 s | < 1 s |
+
+See [the sanitized results and source hashes](performance-results.json) for the
+actual status IDs, individual timings, failed earlier runs, configuration, and
+post-test capacity checks. Run 5 began after deployment and before functional-test
+calls; run 6 repeated the configuration. A separate full-feed check returned
+pages of 10/10/6/0 items in 0.246/0.099/0.108/0.092 seconds, verified all 26 seeded
+items and ordering, and confirmed the terminal empty page. All 811 offline tests
+and all eight required presenter/posting live tests passed on the final code.
+These are measured results under the stated configuration, not guarantees for
+every network or concurrent workload.
+
+Posting/feed Lambdas use 2048 MB for CPU, and image SDK/client initialization is
+lazy so DynamoDB reads/posts avoid unused S3 work. FIFO delivery uses one job per
+invocation; large jobs keep each of two groups active without mixed-group batch
+stalls. Earlier one-message/small-job and mixed-batch configurations missed the
+120-second deadline; their reports are retained rather than counted as passes.
+
+Testing is complete and queues are empty. Development capacity is restored to
+feeds **5 WCU** and FollowersIndex **1 RCU**; users/follows/index writes are back
+to 5/2/2 WCU. The tested code and data remain deployed. Before another 10K demo,
+raise **FeedWriteCapacity=100 and FollowerIndexReadCapacity=10 together** through
+a reviewed stack update, then wait for completion. The performance command
+intentionally refuses to run at 5 feed WCU. The existing load manifest is
+`milestone4-fixtures/load-passoff20261203.json`; reuse it rather than reseeding the
+reserved namespace. The load author uses the existing private fixture password.
+
+The initial December 1 deployment rolled back because reserving two Lambda
+executions violated this account's minimum unreserved concurrency. The successful
+retry removed that reservation and retained the delivery event-source maximum of
+two and two FIFO groups. No tables were replaced or cleared; the API URL remains
+unchanged.
 
 The older passoff suite currently passes 74 of 77 checks. Three exact-snapshot
 assertions expect the original pristine fixture data, but two manual posts from
@@ -44,16 +73,25 @@ server time/identity, and saves the story. The stream is the durable handoff, so
 the request does not enumerate followers or wait for feed writes. A queue outage
 between story storage and dispatch is retried from the stream.
 
-Fanout reads aliases from `FollowersIndex` in pages of 1,000 and publishes jobs
-of at most 25 recipients. The publisher uses SQS batches of at most ten messages
-and checks per-message failures even on HTTP success. Two FIFO message groups
-and a maximum of two delivery invocations bound concurrency. Each delivery writes
-the immutable snapshot with `BatchWriteItem`; owner/post keys make replays
-idempotent. Failed or unprocessed writes propagate to the queue retry path.
+Fanout reads aliases from `FollowersIndex` in pages of 1,000 and buffers across
+page boundaries. At 100 feed WCU it budgets each queue job for at most 5,000
+recipients/write units; larger snapshots get proportionally shorter jobs. The
+10K test therefore produces two queue jobs in separate FIFO groups. At lower
+capacity the job budget is 25. Delivery accepts one queue message per invocation,
+preventing a batch from locking both groups while processing them sequentially.
+The publisher supports SQS batches of at most ten messages and checks per-message
+failures even on HTTP success. Maximum delivery concurrency remains two.
+
+Within every job, the worker writes and paces chunks of at most **25 recipients**,
+so 10,000 followers still require 400 database batches. Owner/post keys make
+replays idempotent. Failed or unprocessed writes propagate to the queue retry
+path. Both job sizing and pacing use the same conservative encoded-item WCU
+estimate. The 5,000-unit job budget uses about 102 seconds at one group's 49-WCU
+budget, within the worker's 120-second timeout for this measured workload.
 
 Each group receives 49% of the configured feed WCU budget. Pacing uses a
 conservative byte estimate from the actual row encoder and holds the FIFO group
-through the delay. The table parameter rejects values above 100 WCUs. At 100 WCU,
+through each pacing interval, counting database request time within that interval. The table parameter rejects values above 100 WCUs. At 100 WCU,
 10,000 one-WCU items require about 102 seconds of scheduled write time, leaving
 some room for queue, index, and Lambda overhead. Larger items consume additional
 WCUs and take longer; measure actual deployed behavior with representative posts.
@@ -213,7 +251,9 @@ each to take less than one second. Logs may arrive later than writes, so it wait
 for ingestion and compares recorded completion times. Keep the local clock
 synchronized with AWS. Missing receipts, wrong contents, or exceeded thresholds
 produce a failing exit code; the JSON report is evidence, not a guaranteed result.
-Repeat to cover warm and cold invocations; sampled reads do not prove every feed
+The tool waits up to five minutes for completion/log ingestion while still
+requiring recorded delivery within 120 seconds. Repeat to cover warm and cold
+invocations; sampled reads do not prove every feed
 page under every concurrent workload.
 
 After passoff, drain both processing queues and restore `FeedWriteCapacity=5`

@@ -1,7 +1,7 @@
 // AI-assisted: see AI-ATTRIBUTION.md
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
-import { S3Client } from "@aws-sdk/client-s3";
+import type { S3Client } from "@aws-sdk/client-s3";
 import { loadAWSConfig, type AWSConfig } from "../../../config/AWSConfig";
 import type { DAOFactory } from "../DAOFactory";
 import type { FollowDAO } from "../FollowDAO";
@@ -15,7 +15,6 @@ import type { SessionDAO } from "../SessionDAO";
 import type { UserDAO } from "../UserDAO";
 import { DynamoDBSessionDAO } from "../dynamodb/DynamoDBSessionDAO";
 import { DynamoDBUserDAO } from "../dynamodb/DynamoDBUserDAO";
-import { S3ImageDAO } from "../s3/S3ImageDAO";
 
 export interface AWSDAOClients {
   readonly documentClient: DynamoDBDocumentClient;
@@ -26,24 +25,21 @@ export interface AWSDAOClients {
 export class AWSDAOFactory implements DAOFactory {
   private readonly userDAO: UserDAO;
   private readonly sessionDAO: SessionDAO;
-  private readonly imageDAO: ImageDAO;
+  private imageDAO: ImageDAO | undefined;
   private readonly followDAO: FollowDAO;
   private readonly storyDAO: StoryDAO;
   private readonly feedDAO: FeedDAO;
 
   public constructor(
-    config: AWSConfig = loadAWSConfig(),
-    clients: AWSDAOClients = {
-      documentClient: DynamoDBDocumentClient.from(new DynamoDBClient({ region: config.region })),
-      s3Client: new S3Client({ region: config.region }),
-    }
+    private readonly config: AWSConfig = loadAWSConfig(),
+    private readonly clients?: AWSDAOClients
   ) {
-    this.userDAO = new DynamoDBUserDAO(clients.documentClient, config.usersTableName);
-    this.sessionDAO = new DynamoDBSessionDAO(clients.documentClient, config.sessionsTableName);
-    this.imageDAO = new S3ImageDAO(clients.s3Client, config.profileImagesBucket, config.region);
-    this.followDAO = new DynamoDBFollowDAO(clients.documentClient, config.followsTableName, config.usersTableName);
-    this.storyDAO = new DynamoDBStoryDAO(clients.documentClient, config.storiesTableName);
-    this.feedDAO = new DynamoDBFeedDAO(clients.documentClient, config.feedsTableName);
+    const documentClient = clients?.documentClient ?? DynamoDBDocumentClient.from(new DynamoDBClient({ region: config.region }));
+    this.userDAO = new DynamoDBUserDAO(documentClient, config.usersTableName);
+    this.sessionDAO = new DynamoDBSessionDAO(documentClient, config.sessionsTableName);
+    this.followDAO = new DynamoDBFollowDAO(documentClient, config.followsTableName, config.usersTableName);
+    this.storyDAO = new DynamoDBStoryDAO(documentClient, config.storiesTableName);
+    this.feedDAO = new DynamoDBFeedDAO(documentClient, config.feedsTableName);
   }
 
   public createUserDAO(): UserDAO {
@@ -55,6 +51,14 @@ export class AWSDAOFactory implements DAOFactory {
   }
 
   public createImageDAO(): ImageDAO {
+    if (this.imageDAO === undefined) {
+      // Keep S3 module evaluation/client setup out of cold feed/post requests.
+      // Literal requires remain bundled by SAM/esbuild and load on first use.
+      const { S3Client } = require("@aws-sdk/client-s3") as typeof import("@aws-sdk/client-s3");
+      const { S3ImageDAO } = require("../s3/S3ImageDAO") as typeof import("../s3/S3ImageDAO");
+      this.imageDAO = new S3ImageDAO(this.clients?.s3Client ?? new S3Client({ region: this.config.region }),
+        this.config.profileImagesBucket, this.config.region);
+    }
     return this.imageDAO;
   }
 

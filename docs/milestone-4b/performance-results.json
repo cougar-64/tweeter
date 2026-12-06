@@ -1,0 +1,230 @@
+{
+  "date": "2026-12-03",
+  "region": "us-east-1",
+  "stack": "tweeter-m3",
+  "loadAuthor": "@load-passoff20261203-author",
+  "testUsersCreated": 10001,
+  "followers": 10000,
+  "configuration": {
+    "feedProvisionedWcu": 100,
+    "followerIndexRcu": 10,
+    "postLambdaMemoryMb": 2048,
+    "feedLambdaMemoryMb": 2048,
+    "deliveryConcurrency": 2,
+    "fifoMessageGroups": 2,
+    "queueMessagesPerInvocation": 1,
+    "queueJobMaxRecipientsAndWriteUnits": 5000,
+    "databaseWriteBatchMaxRecipients": 25
+  },
+  "successfulRuns": [
+    {
+      "passed": true,
+      "statusId": "639e0955-030b-48ce-9485-857532af184a",
+      "feedWcu": 100,
+      "postMs": 876.4391249999999,
+      "deliveredFollowers": 10000,
+      "expectedFollowers": 10000,
+      "maxDeliveryMs": 107224,
+      "feedPages": [
+        {
+          "alias": "@load-passoff20261203-000000",
+          "milliseconds": 956.5816249999916,
+          "correct": true
+        },
+        {
+          "alias": "@load-passoff20261203-005000",
+          "milliseconds": 227.7034580000036,
+          "correct": true
+        },
+        {
+          "alias": "@load-passoff20261203-009999",
+          "milliseconds": 115.19741599998088,
+          "correct": true
+        }
+      ],
+      "evidence": "Worker receipts record successful DynamoDB writes per recipient; three feed pages checked through the public API.",
+      "run": 5,
+      "recordedAtUtc": "2026-12-03T18:01:29.474607+00:00"
+    },
+    {
+      "passed": true,
+      "statusId": "738ef9d4-ffce-4ec6-8c94-8ce0d30c9342",
+      "feedWcu": 100,
+      "postMs": 937.9956670000001,
+      "deliveredFollowers": 10000,
+      "expectedFollowers": 10000,
+      "maxDeliveryMs": 106464,
+      "feedPages": [
+        {
+          "alias": "@load-passoff20261203-000000",
+          "milliseconds": 266.63400000000547,
+          "correct": true
+        },
+        {
+          "alias": "@load-passoff20261203-005000",
+          "milliseconds": 225.2434590000048,
+          "correct": true
+        },
+        {
+          "alias": "@load-passoff20261203-009999",
+          "milliseconds": 105.56329199999163,
+          "correct": true
+        }
+      ],
+      "evidence": "Worker receipts record successful DynamoDB writes per recipient; three feed pages checked through the public API.",
+      "run": 6,
+      "recordedAtUtc": "2026-12-03T18:06:38.381111+00:00"
+    }
+  ],
+  "fullFeedPagination": {
+    "passed": true,
+    "userAlias": "@user1",
+    "itemsVerified": 26,
+    "seededItemsVerified": 26,
+    "pages": [
+      {
+        "page": 1,
+        "size": 10,
+        "hasMore": true,
+        "milliseconds": 246.286208
+      },
+      {
+        "page": 2,
+        "size": 10,
+        "hasMore": true,
+        "milliseconds": 98.61412500000006
+      },
+      {
+        "page": 3,
+        "size": 6,
+        "hasMore": false,
+        "milliseconds": 108.27579199999991
+      },
+      {
+        "page": 4,
+        "size": 0,
+        "hasMore": false,
+        "milliseconds": 92.19812499999989
+      }
+    ]
+  },
+  "validation": {
+    "offlineTestsPassed": 811,
+    "offlineSuitesPassed": 48,
+    "milestoneLiveTestsPassed": 8,
+    "milestoneLiveSuitesPassed": 2
+  },
+  "earlierRuns": [
+    {
+      "run": 1,
+      "passed": false,
+      "postMs": 1258.849417,
+      "deliveredFollowersObserved": 9475,
+      "maxDeliveryMsObserved": 177920,
+      "feedMs": [
+        2220.4474169999885,
+        530.6537919999973,
+        230.01645799999824
+      ]
+    },
+    {
+      "run": 2,
+      "passed": false,
+      "postMs": 827.6906669999998,
+      "deliveredFollowersObserved": 10000,
+      "maxDeliveryMsObserved": 165378,
+      "feedMs": [
+        839.0923750000075,
+        220.77062500000466,
+        117.65020800000639
+      ]
+    },
+    {
+      "run": 3,
+      "passed": false,
+      "postMs": 915.3668749999997,
+      "deliveredFollowersObserved": 10000,
+      "maxDeliveryMsObserved": 158323,
+      "feedMs": [
+        739.3580829999992,
+        215.87837500000023,
+        104.58487500000047
+      ]
+    },
+    {
+      "run": 4,
+      "passed": false,
+      "postMs": 896.2952079999995,
+      "deliveredFollowersObserved": 10000,
+      "maxDeliveryMsObserved": 106888,
+      "feedMs": [
+        1037.0282080000034,
+        257.6003340000025,
+        127.7120419999992
+      ]
+    }
+  ],
+  "notes": [
+    "Run 5 began after a code deployment and before any functional-test calls; run 6 repeated the same configuration.",
+    "Each successful run requires postMs < 1000, all 10000 unique delivery receipts within 120000 ms, and every sampled feed page < 1000 ms with exact status contents.",
+    "Receipts are logged after successful DynamoDB writes; CloudWatch ingestion time is excluded. Three generated-user feeds are checked through the public API.",
+    "A separate baseline-feed check measures complete ten-item pages, a partial page, and a terminal empty page.",
+    "The first failed run used a shorter observation window; a later receipt audit confirmed all followers eventually received it in about 185 seconds.",
+    "Only public identifiers, timing results, and source hashes are included; passwords, tokens and AWS credentials are excluded."
+  ],
+  "sourceSha256": {
+    "template.yaml": "7c2306a1c5b6b6160abbc9b598c2ba2423cc657e300f879b70abe9ac42f4d39d",
+    "tweeter-server/src/model/dao/aws/AWSDAOFactory.ts": "3e9f4272d81df3e919b65a2a92bc30747d3063cf278ff559665b4a85aab0f745",
+    "tweeter-server/src/model/dao/dynamodb/DynamoDBStatusStore.ts": "71d08d0e3282820ea1acd9e52a8d5484d8d2c0eb6684df365ed9b41d31649053",
+    "tweeter-server/src/model/queue/FeedDelivery.ts": "aa9321dcc7281ba98d0a4b2f6913d79d687778de4c40786b0c006458c680f707",
+    "tweeter-server/src/model/queue/SQSDeliveryPublisher.ts": "a2070656ef91b6736a7ccb65ba2d7f7f9ca082510672ce76a834d5c4880f5bbc",
+    "tweeter-server/src/lambda/queue/StoryDispatchLambda.ts": "eededeac64d7262e72d51382e3694a5dfde6e9165e41b92533d3990d99d66b1f",
+    "tweeter-server/src/lambda/queue/FanOutLambda.ts": "a8f539fc43d1c34315acbba88dc55cd2f3da2bd053c9fb875721b853e568aaf6",
+    "tweeter-server/src/lambda/queue/FeedDeliveryLambda.ts": "c32dee3aecad76ccffddade89a0452f7d716db9e0a53490fc3fcdfdeef9c6cd7",
+    "tweeter-server/src/tools/checkStatusPerformance.ts": "7f82bf202cbff3c595bde8ba7b4465d5967a3ede84ab64052ccd7eaf80dd1523",
+    "Makefile": "d9820f982f18852e5d5f90ccc5cbdfc8888905dff72c0d9dceeff8485538459d",
+    "package-lock.json": "b954fd9d730e8159f9d360cf0a5146596c0c0df8fe3cc22735f3151547681597"
+  },
+  "afterTesting": {
+    "stackStatus": "UPDATE_COMPLETE",
+    "capacity": {
+      "UsersTableName": {
+        "read": 10,
+        "write": 5
+      },
+      "SessionsTableName": {
+        "read": 4,
+        "write": 2
+      },
+      "FollowsTableName": {
+        "read": 1,
+        "write": 2
+      },
+      "FollowersIndex": {
+        "read": 1,
+        "write": 2
+      },
+      "StoriesTableName": {
+        "read": 2,
+        "write": 2
+      },
+      "FeedsTableName": {
+        "read": 2,
+        "write": 5
+      }
+    },
+    "processingAndDeadLetterQueuesEmpty": true,
+    "functionWriteBudgets": {
+      "post": 5,
+      "feed": 5,
+      "delivery": 5
+    },
+    "baselinePreserved": {
+      "usersChecked": 14,
+      "seededStoryRowsVerified": 39,
+      "seededFeedRowsVerified": 182,
+      "manualPostsPreserved": 2
+    }
+  },
+  "baseCommit": "3b50b4abc32beaca8abc2b8633917e848d854479"
+}

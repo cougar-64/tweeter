@@ -4,13 +4,19 @@ A starter project for the Tweeter Web application.
 
 ## Milestone 4B implementation
 
-See [the Milestone 4B runbook](docs/milestone-4b/README.md) for asynchronous SQS
-delivery, the presenter integration test, isolated 10K-follower test data, and
-deployment/performance verification. Milestone 4B is deployed, and all eight new
-presenter/posting live tests pass. The 10K dataset and latency measurements remain
-pending. An additional read-only audit verified all fourteen fixture accounts;
-three older exact-snapshot checks differ because two November 25 manual posts
-remain in the database. Older milestone results below describe earlier snapshots.
+See [the Milestone 4B runbook](docs/milestone-4b/README.md) and
+[measured performance results](docs/milestone-4b/performance-results.json).
+The deployed final implementation passed two 10,000-follower runs at 100 feed
+WCUs: posting 0.876/0.938 seconds, all feeds updated in 107.224/106.464 seconds,
+and sampled feed pages below one second. Full 10/10/6/0 feed pagination also
+passed. All 811 offline tests and all eight required 4B live tests pass.
+
+The isolated load dataset is retained. Feed capacity is now reduced to 5 WCU
+and FollowersIndex reads to 1 RCU for development; restore the runbook's 100/10
+testing settings before another 10K demo. All fourteen baseline fixture accounts
+and their manual posts are preserved. Three older exact-snapshot checks still
+expect the pristine pre-manual-post dataset, as documented in the runbook.
+Earlier milestone results below describe historical snapshots.
 
 Milestone 4A is deployed. The original full suite passed 106 live tests; the clean
 passoff reload now passes 77 non-mutating live checks.

@@ -1,5 +1,7 @@
 // AI-assisted: see AI-ATTRIBUTION.md
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { marshall } from "@aws-sdk/util-dynamodb";
+import { Buffer } from "node:buffer";
 import { isStatusDto, isStatusId } from "tweeter-shared";
 import type { PersistedStatusDto, StatusDto } from "tweeter-shared";
 import type { Page, StatusCursor, StoredStatus } from "../DAOModels";
@@ -87,4 +89,9 @@ export function statusItem(record: StoredStatus, ownerKey: "authorAlias" | "owne
     timestamp: record.timestamp,
     status: publicStatus(record.status, record.statusId),
   };
+}
+
+/** Conservative WCU estimate shared by queue sizing and delivery pacing. */
+export function feedWriteUnits(record: StoredStatus, ownerAlias: string): number {
+  return Math.ceil(Buffer.byteLength(JSON.stringify(marshall(statusItem(record, "ownerAlias", ownerAlias)))) / 1024);
 }

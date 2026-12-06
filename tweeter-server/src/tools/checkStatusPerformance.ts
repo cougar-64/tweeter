@@ -67,7 +67,7 @@ async function main() {
     // after all DynamoDB writes succeed, so log-arrival latency is excluded.
     const receipts = new Map<string, number>();
     const wanted = new Set(expected.followers);
-    const observeUntil = Date.now() + 180000;
+    const observeUntil = Date.now() + 300000;
     while (Date.now() < observeUntil && receipts.size < wanted.size) {
       const { stdout } = await run("aws", ["logs", "filter-log-events", "--region", region, "--log-group-name", logGroup,
         "--start-time", String(startedAt - 1000), "--filter-pattern", `{ $.event = "FeedBatchDelivered" && $.statusId = "${posted.statusId}" }`,
@@ -96,7 +96,7 @@ async function main() {
       feedPages.every((page) => page.milliseconds < 1000 && page.correct);
     console.log(JSON.stringify({ passed, statusId: posted.statusId, feedWcu: wcu, postMs,
       deliveredFollowers: receipts.size, expectedFollowers: wanted.size, maxDeliveryMs, feedPages,
-      evidence: "Every follower has a worker receipt after successful DynamoDB writes; three feed pages checked through the public API." }, null, 2));
+      evidence: "Worker receipts record successful DynamoDB writes per recipient; three feed pages checked through the public API." }, null, 2));
     if (!passed) process.exitCode = 1;
   } finally {
     if (token) await request("/user/logout", { token });

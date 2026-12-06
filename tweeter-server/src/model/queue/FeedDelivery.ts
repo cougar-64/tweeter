@@ -20,7 +20,7 @@ export function parseStatus(value: unknown): StoredStatus {
 
 export function parseDelivery(value: unknown): DeliveryJob {
   const job = value as Partial<DeliveryJob> | null;
-  if (!job || !Array.isArray(job.recipients) || job.recipients.length < 1 || job.recipients.length > 25 ||
+  if (!job || !Array.isArray(job.recipients) || job.recipients.length < 1 || job.recipients.length > 5000 ||
     job.recipients.some((alias) => typeof alias !== "string" || !alias.trim()) ||
     new Set(job.recipients).size !== job.recipients.length) throw new Error("Invalid delivery recipients.");
   return { status: parseStatus(job.status), recipients: job.recipients };
@@ -28,22 +28,40 @@ export function parseDelivery(value: unknown): DeliveryJob {
 
 /** Only aliases are read; no per-follower profile requests or synchronous feed writes. */
 export async function fanOut(status: StoredStatus, follows: Pick<FollowDAO, "getFollowers">,
-  publisher: DeliveryPublisher): Promise<void> {
+  publisher: DeliveryPublisher, recipientsPerJob = 25,
+  writeUnitsFor: (alias: string) => number = () => 1): Promise<void> {
+  if (!Number.isInteger(recipientsPerJob) || recipientsPerJob < 1 || recipientsPerJob > 5000) {
+    throw new Error("Delivery jobs must contain 1-5000 recipients.");
+  }
   let cursor: string | null = null;
   let batchNumber = 0;
+  let pending: string[] = [];
+  let pendingUnits = 0;
   do {
     const page: Page<string, string> = await follows.getFollowers(status.status.user.alias, 1000, cursor);
     if (page.nextCursor !== null && (cursor !== null && page.nextCursor <= cursor)) {
       throw new Error("Follower pagination did not advance.");
     }
     const jobs: DeliveryJob[] = [];
-    for (let index = 0; index < page.items.length; index += 25) {
-      jobs.push({ status, recipients: page.items.slice(index, index + 25) });
+    const flush = () => {
+      jobs.push({ status, recipients: pending });
+      pending = [];
+      pendingUnits = 0;
+    };
+    for (const alias of page.items) {
+      const units = writeUnitsFor(alias);
+      if (!Number.isSafeInteger(units) || units < 1) throw new Error("Invalid feed write cost.");
+      if (pending.length && pendingUnits + units > recipientsPerJob) flush();
+      pending.push(alias);
+      pendingUnits += units;
+      // Budget both recipients and WCU so larger snapshots get shorter jobs.
+      if (pending.length >= recipientsPerJob || pendingUnits >= recipientsPerJob) flush();
     }
     await publisher.publish(jobs, batchNumber);
     batchNumber += jobs.length;
     cursor = page.nextCursor;
   } while (cursor !== null);
+  if (pending.length) await publisher.publish([{ status, recipients: pending }], batchNumber);
 }
 
 export async function deliver(job: DeliveryJob, feeds: Pick<FeedDAO, "putEntries">): Promise<void> {
